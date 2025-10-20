@@ -1,5 +1,5 @@
 from aiogram import Router, types
-from data import update_balance
+from data import update_balance, clear_active_promo
 from keyboard import payment_keyboard, back_keyboard
 from aiogram.exceptions import TelegramBadRequest
 from handlers.payments import payment_request_messages
@@ -21,6 +21,7 @@ async def confirm_topup(call: types.CallbackQuery):
         payment_request_messages.pop(telegram_id, None)
 
     await update_balance(telegram_id, credited)
+    await clear_active_promo(telegram_id)
     await call.bot.send_message(telegram_id, f"✅ Stars зачислены: {credited} Stars 🎉", reply_markup=back_keyboard())
     await call.message.edit_text(f"✅ Пополнение подтверждено и {credited} Stars зачислены.", reply_markup=payment_keyboard())
 

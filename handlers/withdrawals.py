@@ -1,36 +1,43 @@
 from aiogram import Router, types, F
 from aiogram.exceptions import TelegramBadRequest
 from data import get_balance, set_balance
-from keyboard import back_keyboard, back_to_menu
+from keyboard import back_keyboard, back_to_menu, try_again
 import config
 
 router = Router()
 
-# Словарь для отслеживания пользователей, ожидающих сумму вывода
 pending_withdraw = {}
 msg_to_delete = {}
 
 @router.callback_query(F.data == "withdraw")
 async def withdraw_start(call: types.CallbackQuery):
     telegram_id = call.from_user.id
-    pending_withdraw[telegram_id] = True  # помечаем, что ждем сумму от этого пользователя
+    pending_withdraw[telegram_id] = True
     await call.message.delete()
-    msg = await call.message.answer("Введите сумму Stars⭐️, которую хотите вывести:\n(Минимальная сумма для вывода 50 Stars⭐️)", reply_markup=back_keyboard())
+    msg = await call.message.answer("Введите сумму Stars⭐️, которую хотите вывести:\n"
+                                    "(Минимальная сумма для вывода 350 Stars⭐️)\n"
+                                    "Так же, вывести можно только круглую сумму, кратную 50. Например:\n"
+                                    "350, 400, 450, 500 и так далее",
+                                    reply_markup=back_keyboard())
     msg_to_delete[telegram_id] = msg.message_id
     await call.answer()
 
-@router.message(F.text)
+@router.message(F.text, F.from_user.id.func(lambda user_id: pending_withdraw.get(user_id)))
 async def process_withdraw_amount(message: types.Message):
     telegram_id = message.from_user.id
 
-    # Проверяем, ожидалась ли сумма от этого пользователя
     if not pending_withdraw.get(telegram_id):
-        return  # если нет — игнорируем сообщение
+        return
 
     try:
         amount = int(float(message.text))
-        if amount <= 49:
-            await message.answer("❌ Минимальная сумма вывода 50 Stars⭐️.")
+        if amount <= 349:
+            await message.answer("❌ Минимальная сумма вывода 350 Stars⭐️.", reply_markup=try_again())
+            pending_withdraw.pop(telegram_id, None)
+            return
+
+        if amount % 50 != 0:
+            await message.answer("❌ Сумма вывода должна быть кратна 50 и не меньше 350", reply_markup=try_again())
             pending_withdraw.pop(telegram_id, None)
             return
 
@@ -40,10 +47,8 @@ async def process_withdraw_amount(message: types.Message):
             pending_withdraw.pop(telegram_id, None)
             return
 
-        # Списываем средства
         await set_balance(telegram_id, balance - amount)
 
-        # Отправляем админу
         admin_msg = (
             "🚨 <b>Заявка на вывод Stars⭐️</b>\n"
             f"👤 Пользователь: @{message.from_user.username or '—'} (<code>{telegram_id}</code>)\n"
@@ -54,7 +59,7 @@ async def process_withdraw_amount(message: types.Message):
         await message.answer("✅ Заявка на вывод отправлена администратору!", reply_markup=back_to_menu())
 
     except ValueError:
-        await message.answer("❌ Введите корректную сумму.")
+        await message.answer("❌ Введите корректную сумму.", reply_markup=try_again())
 
     finally:
         old_msg_id = msg_to_delete.get(telegram_id, None)
@@ -69,5 +74,4 @@ async def process_withdraw_amount(message: types.Message):
         except TelegramBadRequest:
             pass
 
-        # Очищаем статус
         pending_withdraw.pop(telegram_id, None)
